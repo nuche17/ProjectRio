@@ -507,6 +507,9 @@ static const u32 aInningsSelected = 0x8089294A;
 static const u32 aFirstBattingTeam = 0x803c5f40;
 static const u32 aStarSkillsOn = 0x803c5f41;
 static const u32 aMercyOn = 0x803c5f43;
+//Menu-side innings selection, valid on the game settings screen (aInningsSelected is in-game only).
+//Index 0-4 into the menu's 1/3/5/7/9 options, so innings = (2 * index) + 1
+static const u32 aInningsSelected_MenuIndex = 0x803c5f42;
 
 static const u8 c_roster_table_offset = 0xa0;
 
@@ -1039,6 +1042,14 @@ public:
         //Mean chemistry with the captain across the characters currently on that roster
         std::array<float, cNumOfTeams> avg_chemistry = {0.0f, 0.0f};
 
+        //Stadium and game settings screens. Same meaning as the in-game fields of the same name,
+        //kept separate so the in-game reads are left untouched. 0xFF = not read yet
+        u8 pregame_stadium = 0xFF;
+        u8 pregame_innings_selected = 0xFF;
+        u8 pregame_first_batting_team = 0xFF;
+        u8 pregame_star_skills_on = 0xFF;
+        u8 pregame_mercy_on = 0xFF;
+
         //Batting order screen. Indexed [team][batting order slot], P1/P2 like the rest of the
         //pre-game fields. A batting order swap exchanges two characters' slots in the roster
         //structure, so these arrays reorder rather than change contents.
@@ -1412,6 +1423,9 @@ public:
     //Superstars, batting order, and handedness. Only call on the batting order screen.
     //Returns true if any of them changed
     bool logBattingOrderInfo(const Core::CPUThreadGuard& guard);
+    //Stadium, innings, first batting team, star skills, and mercy. Only call on the stadium or
+    //game settings screen. Returns true if any of them changed
+    bool logGameSettingsInfo(const Core::CPUThreadGuard& guard);
     //Port to profile, mirroring readPlayerNames without disturbing the in-game team0/team1 path
     LocalPlayers::LocalPlayers::Player getPlayerForPort(u8 in_port, bool in_local_game);
 

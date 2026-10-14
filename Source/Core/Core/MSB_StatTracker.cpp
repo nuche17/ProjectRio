@@ -578,16 +578,43 @@ void StatTracker::lookForTriggerEvents(const Core::CPUThreadGuard& guard)
             break;
         }
         case (GAME_STATE::GAME_SETTINGS):
-            if (game_state_changed) {
+        {
+            u16 rel_number = PowerPC::MMU::HostRead_U16(guard, aRelNumber);
+
+            // Same screen gate as the draft: only read the settings while the menu shows them
+            bool pregame_changed = false;
+            if (rel_number == static_cast<u16>(REL_NUMBER::MAIN_MENU)) {
+                MENU_SCREEN menu_screen = static_cast<MENU_SCREEN>(PowerPC::MMU::HostRead_U16(guard, aMenuScreenCode));
+                if (menu_screen == MENU_SCREEN::STADIUM_SELECT || menu_screen == MENU_SCREEN::GAME_SETTINGS) {
+                    pregame_changed = logGameSettingsInfo(guard);
+                }
+            }
+
+            if (pregame_changed || game_state_changed) {
                 writeHUDFiles(getPreGameHUDJSON(guard, true), getPreGameHUDJSON(guard, false));
             }
+
             //The menu REL hands off to the in-game REL once the match is starting
-            if (PowerPC::MMU::HostRead_U16(guard, aRelNumber) == static_cast<u16>(REL_NUMBER::IN_GAME)) {
+            if (rel_number == static_cast<u16>(REL_NUMBER::IN_GAME)) {
                 m_game_state = GAME_STATE::PREGAME;
                 std::cout << "GAME_SETTINGS->PREGAME\n";
                 // TODO: the hud doesn't write pregame, does it need to?
             }
+            //Players can back out of stadium/game settings to the earlier screens. Only trust the
+            //menu screen code while the menu REL is loaded
+            else if (rel_number == static_cast<u16>(REL_NUMBER::MAIN_MENU)) {
+                MENU_SCREEN menu_screen = static_cast<MENU_SCREEN>(PowerPC::MMU::HostRead_U16(guard, aMenuScreenCode));
+                if (menu_screen == MENU_SCREEN::BATTING_ORDER_SELECT) {
+                    m_game_state = GAME_STATE::BATTING_ORDER;
+                    std::cout << "GAME_SETTINGS->BATTING_ORDER\n";
+                }
+                else if (menu_screen == MENU_SCREEN::ROSTER_SELECT) {
+                    m_game_state = GAME_STATE::DRAFT;
+                    std::cout << "GAME_SETTINGS->DRAFT\n";
+                }
+            }
             break;
+        }
         case (GAME_STATE::PREGAME):
             //Start recording when GameId is set AND record button is pressed AND game has started
             //std::cout << std::hex << "GameId=" << PowerPC::MMU::HostRead_U32(guard, aGameId) << "GameState=" <<  PowerPC::MMU::HostRead_U8(aGameControlStateCurr) << '\n';
@@ -1809,6 +1836,15 @@ std::string StatTracker::getPreGameHUDJSON(const Core::CPUThreadGuard& guard, bo
         }
     }
 
+    //Set on the stadium and game settings screens, and kept through PREGAME. Same keys and format as the in-game HUD
+    if (m_game_state == GAME_STATE::GAME_SETTINGS || m_game_state == GAME_STATE::PREGAME){
+        json_stream << "  \"StadiumID\": "          << decode("Stadium", m_game_info.pregame_stadium, inDecode) << ",\n";
+        json_stream << "  \"Innings Selected\": "   << std::to_string(m_game_info.pregame_innings_selected) << ",\n";
+        json_stream << "  \"First Batting Team\": " << std::to_string(m_game_info.pregame_first_batting_team) << ",\n";
+        json_stream << "  \"Star Skills On\": "     << std::to_string(m_game_info.pregame_star_skills_on) << ",\n";
+        json_stream << "  \"Mercy On\": "           << std::to_string(m_game_info.pregame_mercy_on) << ",\n";
+    }
+
     for (u8 team = 0; team < cNumOfTeams; ++team){
         std::string team_string = (team == 0) ? "P1" : "P2";
         const std::vector<u8>& draft_order = m_game_info.draft_order[team];
@@ -2049,6 +2085,28 @@ bool StatTracker::logBattingOrderInfo(const Core::CPUThreadGuard& guard){
             changed = true;
         }
     }
+
+    return changed;
+}
+
+//Stadium and game settings for the pre-game HUD, read from the menu-side settings
+bool StatTracker::logGameSettingsInfo(const Core::CPUThreadGuard& guard){
+    bool changed = false;
+
+    auto update = [&](u8& stored, u8 value) {
+        if (stored != value){
+            stored = value;
+            changed = true;
+        }
+    };
+
+    u8 innings_index = PowerPC::MMU::HostRead_U8(guard, aInningsSelected_MenuIndex);
+
+    update(m_game_info.pregame_stadium,            PowerPC::MMU::HostRead_U8(guard, aStadiumId));
+    update(m_game_info.pregame_innings_selected,   static_cast<u8>((2 * innings_index) + 1));
+    update(m_game_info.pregame_first_batting_team, PowerPC::MMU::HostRead_U8(guard, aFirstBattingTeam));
+    update(m_game_info.pregame_star_skills_on,     PowerPC::MMU::HostRead_U8(guard, aStarSkillsOn));
+    update(m_game_info.pregame_mercy_on,           PowerPC::MMU::HostRead_U8(guard, aMercyOn));
 
     return changed;
 }
